@@ -179,7 +179,7 @@ const rawToPin=raw=>{const mm=raw.match(/(?:pin|key)=([0-9A-Fa-f]{6,64})/)||raw.
 $('shot').onchange=async()=>{
   const f=$('shot').files[0];if(!f)return;$('err').textContent='Reading QR code…';
   try{
-    const bm=await createImageBitmap(f);const cv=document.createElement('canvas');cv.width=bm.width;cv.height=bm.height;const cx=cv.getContext('2d');cx.drawImage(bm,0,0);
+    const bm=await createImageBitmap(f);const k=Math.min(1,1000/Math.max(bm.width,bm.height));const cv=document.createElement('canvas');cv.width=Math.round(bm.width*k);cv.height=Math.round(bm.height*k);const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(bm,0,0,cv.width,cv.height);
     let raw=null;
     if('BarcodeDetector' in window){try{const r=await new BarcodeDetector({formats:['qr_code']}).detect(cv);if(r.length)raw=r[0].rawValue}catch{}}
     if(!raw){await loadQr();if(window.jsQR){const d=cx.getImageData(0,0,cv.width,cv.height);const q=jsQR(d.data,d.width,d.height);if(q)raw=q.data}}
@@ -205,7 +205,7 @@ $('scan').onclick=async()=>{
       if(v.style.display==='none')return;
       try{
         if(det){const r=await det.detect(v);for(const b of r)if(found(b.rawValue))return}
-        else if(v.videoWidth){cv.width=v.videoWidth;cv.height=v.videoHeight;cx.drawImage(v,0,0);const d=cx.getImageData(0,0,cv.width,cv.height);const q=jsQR(d.data,d.width,d.height);if(q&&found(q.data))return}
+        else if(v.videoWidth){const k=Math.min(1,800/Math.max(v.videoWidth,v.videoHeight));cv.width=Math.round(v.videoWidth*k);cv.height=Math.round(v.videoHeight*k);cx.drawImage(v,0,0,cv.width,cv.height);const d=cx.getImageData(0,0,cv.width,cv.height);const q=jsQR(d.data,d.width,d.height);if(q&&found(q.data))return}
       }catch{}
       setTimeout(tick,250)};
     tick();
