@@ -358,6 +358,13 @@ namespace Aurora.App.Services
         {
             path = path.Split('?')[0];
             if (method == "GET" && path == "/") return ("200 OK", "text/html", PhoneLinkPage.Html);
+            if (method == "GET" && path == "/jsqr.js")
+            {
+                using var js = typeof(PhoneLinkService).Assembly.GetManifestResourceStream("jsQR.js");
+                if (js == null) return ("404 Not Found", "text/plain", "Not found");
+                using var rd = new StreamReader(js);
+                return ("200 OK", "application/javascript", await rd.ReadToEndAsync());
+            }
             if (method != "POST") return ("404 Not Found", "text/plain", "Not found");
 
             try

@@ -29,6 +29,7 @@
     <Resource Include="Assets\AuroraOrb.png" />
     <Resource Include="Assets\AuroraFace.png" />
     <Resource Include="Assets\AuroraOrbNew.base64" />
+    <EmbeddedResource Include="Services\jsQR.js" LogicalName="jsQR.js" />
   </ItemGroup>
 
 </Project>
