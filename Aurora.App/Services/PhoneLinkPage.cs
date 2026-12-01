@@ -39,9 +39,15 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
 .hist{padding:10px 0;border-bottom:1px solid #222a3a;white-space:pre-wrap;overflow-wrap:anywhere}
 .hist small{display:block;color:#7f8aa3;margin-bottom:2px}
 .ok{color:#6BE675}.bad{color:#F0745C}
+#state{font-size:.8em;padding:4px 10px;border-radius:12px;background:#171C28;color:#b8c0d0;display:none}
+#state.listening{background:#4FD8E8;color:#0B0E14;animation:pulse 1.2s infinite}
+#state.thinking{background:#F0C85C;color:#0B0E14}#state.speaking{background:#6BE675;color:#0B0E14}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(79,216,232,.7)}50%{box-shadow:0 0 0 8px rgba(79,216,232,0)}}
+#off{display:none;background:#F0745C;color:#0B0E14;text-align:center;padding:6px;font-size:.85em;font-weight:600}
 #toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#171C28;border:1px solid #4FD8E8;border-radius:10px;padding:10px 16px;display:none}
 </style></head><body>
-<header><span class="dot" id="dot"></span><h1 id="title">Aurora</h1><button class="ib" id="stop" style="display:none">■ Stop</button></header>
+<header><span class="dot" id="dot"></span><h1 id="title">Aurora</h1><span id="state">Idle</span><button class="ib" id="stop" style="display:none">■</button></header>
+<div id="off">PC disconnected — reconnecting…</div>
 <div id="pair"><p>Enter the 6-digit PIN shown on your PC.</p>
 <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off"><br><br><button id="go">Connect</button><div id="err"></div></div>
 
@@ -59,7 +65,7 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
 <div class="view" id="vchat">
   <div id="log"></div>
   <div id="chips"><button class="chip">What's the weather?</button><button class="chip">What time is it?</button><button class="chip">Tell me a joke</button><button class="chip">Help</button></div>
-  <form id="f"><button type="button" class="ib" id="mic" aria-label="Speak">🎤</button><input type="text" id="t" placeholder="Message Aurora" autocomplete="off"><button>Send</button></form>
+  <form id="f"><button type="button" class="ib" id="mic" aria-label="Voice input">♩</button><input type="text" id="t" placeholder="Message Aurora" autocomplete="off"><button aria-label="Send">➤</button></form>
 </div>
 
 <div class="view" id="vhist">
@@ -83,6 +89,8 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
   <div class="card" style="margin-top:12px"><h2>This phone</h2>
     <div class="row"><span>Text size</span><span><button class="ib" id="fm">A−</button> <button class="ib" id="fp">A+</button></span></div>
     <div class="row"><span>Read replies aloud</span><button class="ib" id="tts">Off</button></div>
+    <div class="row"><span>"Hey Aurora" on this phone</span><button class="ib" id="ww">Off</button></div>
+    <small id="secnote" style="color:#F0745C"></small>
     <button class="wide danger" id="unl">⛔ Unlink this phone</button>
   </div>
 </div>
@@ -97,7 +105,7 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
   <button data-v="vchat"><span>▣</span>Chat</button>
   <button data-v="vhist"><span>🕘</span>History</button>
   <button data-v="vset"><span>⚙</span>Settings</button>
-  <button data-v="vdiag"><span>✚</span>Status</button>
+  <button data-v="vdiag"><span>✚</span>Diagnostics</button>
 </nav>
 <div id="toast"></div>
 <script>
@@ -105,12 +113,23 @@ let token=sessionStorage.getItem('t');
 const $=id=>document.getElementById(id);
 const P=(p,b)=>fetch(p,{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify(b||{})});
 let fs=+(localStorage.getItem('fs')||16),tts=localStorage.getItem('tts')==='1';
-function applySettings(){document.documentElement.style.setProperty('--fs',fs+'px');$('tts').textContent=tts?'On':'Off';localStorage.setItem('fs',fs);localStorage.setItem('tts',tts?'1':'0')}
+function applySettings(){document.documentElement.style.setProperty('--fs',fs+'px');$('tts').textContent=tts?'On':'Off';$('ww').textContent=wake?'On':'Off';localStorage.setItem('fs',fs);localStorage.setItem('tts',tts?'1':'0')}
 applySettings();
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2200)}
 function add(c,t){const d=document.createElement('div');d.className='m '+c;d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;return d}
-function speak(t){if(tts&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}}
-const titles={vhome:'Aurora',vchat:'Chat',vhist:'History',vset:'Settings',vdiag:'Status'};
+let mode='idle',micOn=false,wake=localStorage.getItem('ww')==='1',rec=null,busy=false,speaking=false;
+function setMode(){mode=speaking?'speaking':busy?'thinking':micOn?'listening':'idle';const s=$('state');s.className=mode;
+  s.textContent={idle:wake?'Waiting for "Hey Aurora"':'Idle',listening:'Listening…',thinking:'Thinking…',speaking:'Speaking…'}[mode];s.style.display=token?'inline-block':'none'}
+function speak(t){if(tts&&window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.onstart=()=>{speaking=true;setMode()};u.onend=u.onerror=()=>{speaking=false;setMode()};speechSynthesis.speak(u)}}
+async function syncLoop(){
+  while(token){
+    try{const r=await P('/sync',{listening:micOn||wake,mode});if(r.status===401)return unpair();const j=await r.json();$('off').style.display='none';
+      $('dot').className='dot'+(j.aiReady==='true'?' ok':'')}
+    catch{$('off').style.display='block';$('dot').className='dot'}
+    await new Promise(r=>setTimeout(r,2000));
+  }
+}
+const titles={vhome:'Aurora',vchat:'Chat',vhist:'History',vset:'Settings',vdiag:'Diagnostics'};
 function go(v){document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id===v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('title').textContent=titles[v];
   if(v==='vhist')loadHistory();if(v==='vset')loadSettings();if(v==='vdiag'||v==='vhome')loadStatus();if(v==='vchat')$('log').scrollTop=1e9}
@@ -136,7 +155,7 @@ async function loadSettings(){
 $('save').onclick=async()=>{try{const r=await P('/settings',{provider:$('prov').value,weatherSource:$('wsrc').value,weatherLocation:$('wloc').value,weatherPageUrl:$('wurl').value});
   if(r.ok){toast('Saved on your PC');loadSettings()}else toast('Could not save')}catch{toast('PC not reachable')}};
 function unpair(){sessionStorage.removeItem('t');token=null;location.reload()}
-function show(){$('pair').style.display='none';$('nav').style.display='flex';$('stop').style.display='inline-block';loadHistory();go('vchat');loadStatus()}
+function show(){$('pair').style.display='none';$('nav').style.display='flex';$('stop').style.display='inline-block';loadHistory();go('vchat');loadStatus();setMode();syncLoop();if(wake)startRec()}
 async function pair(pin){
   const r=await fetch('/pair',{method:'POST',body:JSON.stringify({pin})});
   const j=await r.json();
@@ -144,17 +163,18 @@ async function pair(pin){
   token=j.token;sessionStorage.setItem('t',token);history.replaceState(null,'',location.pathname);show();
 }
 async function send(t){
-  if(!t)return;go('vchat');add('u',t);const w=add('a','…');
+  if(!t)return;go('vchat');add('u',t);const w=add('a','…');busy=true;setMode();
   try{const r=await P('/chat',{message:t});
-  const j=await r.json();w.textContent=j.reply||j.error||'No reply.';if(r.status==401)return unpair();speak(w.textContent)}
+  const j=await r.json();w.textContent=j.reply||j.error||'No reply.';if(r.status==401)return unpair();busy=false;setMode();speak(w.textContent)}
   catch{w.textContent='Lost connection to your PC.'}
+  busy=false;setMode();
 }
 $('go').onclick=()=>pair($('pin').value.trim());
 $('f').onsubmit=e=>{e.preventDefault();const t=$('t').value.trim();$('t').value='';send(t)};
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>send(c.textContent));
 document.querySelectorAll('[data-ask]').forEach(c=>c.onclick=()=>send(c.dataset.ask));
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
-$('stop').onclick=()=>{if(window.speechSynthesis)speechSynthesis.cancel()};
+$('stop').onclick=()=>{if(window.speechSynthesis)speechSynthesis.cancel();speaking=false;setMode()};
 $('rf').onclick=loadStatus;
 $('fm').onclick=()=>{fs=Math.max(12,fs-2);applySettings()};
 $('fp').onclick=()=>{fs=Math.min(28,fs+2);applySettings()};
@@ -162,7 +182,21 @@ $('tts').onclick=()=>{tts=!tts;applySettings();if(tts)speak('Reading replies alo
 $('clr').onclick=async()=>{if(confirm('Clear this chat?')){await P('/clear');loadHistory()}};
 $('unl').onclick=async()=>{if(confirm('Unlink this phone?')){await P('/unlink');unpair()}};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(!SR)$('mic').style.display='none';else $('mic').onclick=()=>{const r=new SR();r.lang=navigator.language||'en-US';r.onresult=e=>send(e.results[0][0].transcript);r.onerror=()=>toast('Voice input may need HTTPS on this phone. Type instead.');r.start();toast('Listening…')};
+const secure=window.isSecureContext;
+if(!secure)$('secnote').textContent='Mic and wake word need a secure (https) connection. Re-scan the QR code and accept the certificate warning.';
+function startRec(){
+  if(!SR||!secure||rec)return;
+  const r=new SR();rec=r;r.lang=navigator.language||'en-US';r.continuous=wake;r.interimResults=false;
+  r.onstart=()=>{micOn=true;setMode()};
+  r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;const t=e.results[i][0].transcript.trim();
+    if(wake){const m=t.match(/^(?:hey|hi|okay|ok)[, ]+aurora[,. ]*(.*)$/i);if(m){if(m[1])send(m[1]);else toast('Listening — go ahead');}}
+    else send(t)}};
+  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){wake=false;localStorage.setItem('ww','0');applySettings();toast('Mic blocked. Allow microphone access.')}};
+  r.onend=()=>{micOn=false;rec=null;setMode();if(wake&&token)setTimeout(startRec,300)};
+  try{r.start()}catch{rec=null}
+}
+if(!SR)$('mic').style.display='none';else $('mic').onclick=()=>{if(!secure)return toast('Voice needs https. Re-scan the QR code.');if(rec){wake=false;rec.stop()}else{wake=false;startRec()}};
+$('ww').onclick=()=>{if(!SR||!secure)return toast('Needs https and a supported browser');wake=!wake;localStorage.setItem('ww',wake?'1':'0');applySettings();if(wake){if(rec)rec.abort();setTimeout(startRec,100)}else if(rec)rec.stop();setMode()};
 const m=location.hash.match(/pin=(\d{6})/);
 if(token)show();else if(m)pair(m[1]);
 </script></body></html>

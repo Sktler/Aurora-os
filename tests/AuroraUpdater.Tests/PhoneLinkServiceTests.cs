@@ -13,7 +13,8 @@ public class PhoneLinkServiceTests
     {
         using var link = new PhoneLinkService((m, _) => Task.FromResult("echo: " + m));
         link.Start(45151);
-        using var http = new HttpClient { BaseAddress = new System.Uri("http://127.0.0.1:45151") };
+        using var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
+        using var http = new HttpClient(handler) { BaseAddress = new System.Uri("https://127.0.0.1:45151") };
 
         var bad = await http.PostAsync("/pair", new StringContent("{\"pin\":\"abc\"}", Encoding.UTF8));
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, bad.StatusCode);

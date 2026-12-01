@@ -44,6 +44,56 @@ namespace Aurora.App.Services
         public event EventHandler? PairedDevicesChanged;
         public int PairedDeviceCount => _sessions.Count;
 
+        private sealed class PhoneState { public DateTimeOffset LastSeen; public bool Listening; public string Mode = "idle"; }
+        private readonly ConcurrentDictionary<string, PhoneState> _states = new();
+        private (int Online, int Listening) _lastActivity;
+        private System.Security.Cryptography.X509Certificates.X509Certificate2? _cert;
+
+        /// <summary>Phones that checked in within the last 10 seconds.</summary>
+        public int OnlinePhoneCount => _states.Values.Count(s => DateTimeOffset.UtcNow - s.LastSeen < TimeSpan.FromSeconds(10));
+        public int ListeningPhoneCount => _states.Values.Count(s => s.Listening && DateTimeOffset.UtcNow - s.LastSeen < TimeSpan.FromSeconds(10));
+
+        private void NotifyActivityIfChanged()
+        {
+            var now = (OnlinePhoneCount, ListeningPhoneCount);
+            if (now == _lastActivity) return;
+            _lastActivity = now;
+            PairedDevicesChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private async Task ActivityLoopAsync(CancellationToken ct)
+        {
+            try { while (!ct.IsCancellationRequested) { await Task.Delay(3000, ct); NotifyActivityIfChanged(); } }
+            catch { }
+        }
+
+        private System.Security.Cryptography.X509Certificates.X509Certificate2 LoadOrCreateCert()
+        {
+            const string pw = "aurora-phone-link";
+            var path = Path.Combine(AppSettings.ConfigDir, "phone-link.pfx");
+            try
+            {
+                if (File.Exists(path))
+                {
+                    var existing = new System.Security.Cryptography.X509Certificates.X509Certificate2(path, pw,
+                        System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable);
+                    if (existing.NotAfter > DateTime.Now.AddDays(14)) return existing;
+                }
+            }
+            catch { }
+            using var rsa = RSA.Create(2048);
+            var req = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=Aurora Phone Link", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var san = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+            san.AddDnsName("localhost");
+            foreach (var ip in GetLanAddresses()) san.AddIpAddress(IPAddress.Parse(ip));
+            req.CertificateExtensions.Add(san.Build());
+            using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+            var pfx = cert.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx, pw);
+            try { Directory.CreateDirectory(AppSettings.ConfigDir); File.WriteAllBytes(path, pfx); } catch { }
+            return new System.Security.Cryptography.X509Certificates.X509Certificate2(pfx, pw,
+                System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable);
+        }
+
         /// <summary>Supplies read-only PC status (provider, weather, etc.) for the phone's menu.</summary>
         public Func<Dictionary<string, string>>? StatusProvider { get; init; }
         public Func<Dictionary<string, string>?, Dictionary<string, string>>? SettingsHandler { get; init; }
@@ -83,7 +133,7 @@ namespace Aurora.App.Services
         }
 
         public string? PairingUrl(string host) =>
-            IsRunning ? $"http://{host}:{Port}/#pin={CurrentPin}" : null;
+            IsRunning ? $"https://{host}:{Port}/#pin={CurrentPin}" : null;
 
         public void Start(int port = DefaultPort)
         {
@@ -93,8 +143,10 @@ namespace Aurora.App.Services
             _listener = listener;
             Port = port;
             _cts = new CancellationTokenSource();
+            try { _cert = LoadOrCreateCert(); } catch { _cert = null; }
             lock (_pinLock) RotatePinLocked();
             _ = AcceptLoopAsync(listener, _cts.Token);
+            _ = ActivityLoopAsync(_cts.Token);
         }
 
         public void Stop()
@@ -103,6 +155,7 @@ namespace Aurora.App.Services
             try { _listener?.Stop(); } catch { }
             _listener = null;
             _sessions.Clear();
+            _states.Clear();
             lock (_pinLock) { _pin = ""; }
             PairedDevicesChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -144,6 +197,7 @@ namespace Aurora.App.Services
             }
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             _sessions[token] = new List<ChatMessage>();
+            _states[token] = new PhoneState { LastSeen = DateTimeOffset.UtcNow };
             PairedDevicesChanged?.Invoke(this, EventArgs.Empty);
             return token;
         }
@@ -166,8 +220,26 @@ namespace Aurora.App.Services
                 try
                 {
                     client.ReceiveTimeout = client.SendTimeout = 60000;
-                    var stream = client.GetStream();
+                    Stream stream = client.GetStream();
+                    var peek = new byte[1];
+                    var got = client.Client.Receive(peek, SocketFlags.Peek);
+                    if (got == 1 && peek[0] == 0x16)
+                    {
+                        if (_cert == null) return;
+                        var ssl = new System.Net.Security.SslStream(stream, false);
+                        await ssl.AuthenticateAsServerAsync(_cert, false, System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13, false);
+                        stream = ssl;
+                    }
+                    var secure = stream is System.Net.Security.SslStream;
                     var (method, path, headers, body) = await ReadRequestAsync(stream, ct);
+                    if (!secure && _cert != null)
+                    {
+                        var hostHeader = headers.TryGetValue("Host", out var h) ? h : "localhost";
+                        var host = hostHeader.Split(':')[0];
+                        var redirect = $"HTTP/1.1 302 Found\r\nLocation: https://{host}:{Port}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes(redirect), ct);
+                        return;
+                    }
                     var (status, contentType, payload) = await RouteAsync(method, path, headers, body);
                     var bytes = Encoding.UTF8.GetBytes(payload);
                     var head = $"HTTP/1.1 {status}\r\nContent-Type: {contentType}; charset=utf-8\r\nContent-Length: {bytes.Length}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n";
@@ -178,7 +250,7 @@ namespace Aurora.App.Services
             }
         }
 
-        private static async Task<(string Method, string Path, Dictionary<string, string> Headers, string Body)> ReadRequestAsync(NetworkStream stream, CancellationToken ct)
+        private static async Task<(string Method, string Path, Dictionary<string, string> Headers, string Body)> ReadRequestAsync(Stream stream, CancellationToken ct)
         {
             var buffer = new List<byte>();
             var one = new byte[1];
@@ -231,7 +303,7 @@ namespace Aurora.App.Services
                         ? ("403 Forbidden", "application/json", "{\"error\":\"Wrong or expired PIN, or too many attempts. Try again in a minute.\"}")
                         : ("200 OK", "application/json", JsonSerializer.Serialize(new { token }));
                 }
-                if (path is "/history" or "/clear" or "/status" or "/unlink" or "/settings")
+                if (path is "/history" or "/clear" or "/status" or "/unlink" or "/settings" or "/sync")
                 {
                     var auth2 = headers.TryGetValue("Authorization", out var a2) ? a2 : "";
                     var tok = auth2.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth2[7..].Trim() : "";
@@ -239,6 +311,20 @@ namespace Aurora.App.Services
                         return ("401 Unauthorized", "application/json", "{\"error\":\"Not paired.\"}");
                     switch (path)
                     {
+                        case "/sync":
+                        {
+                            if (_states.TryGetValue(tok, out var st))
+                            {
+                                st.LastSeen = DateTimeOffset.UtcNow;
+                                st.Listening = doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("listening", out var l) && l.ValueKind == JsonValueKind.True;
+                                st.Mode = doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("mode", out var md) ? (md.GetString() ?? "idle") : "idle";
+                                NotifyActivityIfChanged();
+                            }
+                            var sync = StatusProvider?.Invoke() ?? new Dictionary<string, string>();
+                            sync["pairedPhones"] = PairedDeviceCount.ToString();
+                            lock (hist) sync["messageCount"] = hist.Count.ToString();
+                            return ("200 OK", "application/json", JsonSerializer.Serialize(sync));
+                        }
                         case "/settings":
                             Dictionary<string, string>? changes = null;
                             if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.EnumerateObject().Any())
@@ -251,6 +337,7 @@ namespace Aurora.App.Services
                             return ("200 OK", "application/json", "{\"ok\":true}");
                         case "/unlink":
                             _sessions.TryRemove(tok, out _);
+                            _states.TryRemove(tok, out _);
                             PairedDevicesChanged?.Invoke(this, EventArgs.Empty);
                             return ("200 OK", "application/json", "{\"ok\":true}");
                         default:

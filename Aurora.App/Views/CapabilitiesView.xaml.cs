@@ -77,10 +77,10 @@ namespace Aurora.App.Views
             }
 
             var url = link.PairingUrl(addresses[0])!;
-            PhoneAddressText.Text = Localizer.FormatUiText("Open on your phone: http://{0}:{1}", addresses[0], link.Port.ToString());
+            PhoneAddressText.Text = Localizer.FormatUiText(            "Open on your phone: https://{0}:{1}", addresses[0], link.Port.ToString());
             PhonePinText.Text = Localizer.FormatUiText("PIN: {0}", link.CurrentPin);
             PhoneQrImage.Source = BuildQr(url);
-            PhoneStatusText.Text = Localizer.FormatUiText("Connected phones: {0}. The PIN changes every 5 minutes and after each pairing.", link.PairedDeviceCount.ToString());
+                        PhoneStatusText.Text = Localizer.FormatUiText("Phones online: {0}, listening: {1}. The PIN changes every 5 minutes. First visit: accept the browser's certificate warning (needed for the phone mic).", link.OnlinePhoneCount.ToString(), link.ListeningPhoneCount.ToString());
         }
 
         private static System.Windows.Media.Imaging.BitmapSource BuildQr(string text)
