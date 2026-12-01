@@ -44,18 +44,18 @@ namespace Aurora.App.Services
         public event EventHandler? PairedDevicesChanged;
         public int PairedDeviceCount => _sessions.Count;
 
-        private static string AutoStartFlagPath => Path.Combine(AppSettings.ConfigDir, "phone-link.enabled");
+        private static string AutoStartFlagPath => Path.Combine(AppSettings.ConfigDir, "phone-link.disabled");
 
-        /// <summary>Kept in its own file because profile switching rewrites settings.json.</summary>
+        /// <summary>On by default; only an explicit opt-out file disables it (profile switching rewrites settings.json).</summary>
         public static bool AutoStartEnabled
         {
-            get { try { return File.Exists(AutoStartFlagPath); } catch { return false; } }
+            get { try { return !File.Exists(AutoStartFlagPath); } catch { return true; } }
             set
             {
                 try
                 {
                     Directory.CreateDirectory(AppSettings.ConfigDir);
-                    if (value) File.WriteAllText(AutoStartFlagPath, "1");
+                    if (!value) File.WriteAllText(AutoStartFlagPath, "1");
                     else if (File.Exists(AutoStartFlagPath)) File.Delete(AutoStartFlagPath);
                 }
                 catch { }
@@ -150,8 +150,53 @@ namespace Aurora.App.Services
             }
         }
 
+        private static string KeyPath => Path.Combine(AppSettings.ConfigDir, "phone-link.key");
+        private static string TokensPath => Path.Combine(AppSettings.ConfigDir, "phone-link.tokens");
+        private string? _linkKey;
+
+        /// <summary>Permanent secret embedded in the QR code; never expires, so an old QR keeps working.</summary>
+        public string LinkKey
+        {
+            get
+            {
+                if (_linkKey != null) return _linkKey;
+                try
+                {
+                    if (File.Exists(KeyPath)) _linkKey = File.ReadAllText(KeyPath).Trim();
+                }
+                catch { }
+                if (string.IsNullOrEmpty(_linkKey) || _linkKey.Length < 32)
+                {
+                    _linkKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+                    try { Directory.CreateDirectory(AppSettings.ConfigDir); File.WriteAllText(KeyPath, _linkKey); } catch { }
+                }
+                return _linkKey;
+            }
+        }
+
+        private void SaveTokens()
+        {
+            try
+            {
+                Directory.CreateDirectory(AppSettings.ConfigDir);
+                File.WriteAllLines(TokensPath, _sessions.Keys);
+            }
+            catch { }
+        }
+
+        private void LoadTokens()
+        {
+            try
+            {
+                if (!File.Exists(TokensPath)) return;
+                foreach (var t in File.ReadAllLines(TokensPath))
+                    if (t.Length >= 32) _sessions.TryAdd(t, new List<ChatMessage>());
+            }
+            catch { }
+        }
+
         public string? PairingUrl(string host) =>
-            IsRunning ? $"https://{host}:{Port}/#pin={CurrentPin}" : null;
+            IsRunning ? $"https://{host}:{Port}/#key={LinkKey}" : null;
 
         public void Start(int port = DefaultPort)
         {
@@ -163,6 +208,7 @@ namespace Aurora.App.Services
             _cts = new CancellationTokenSource();
             try { _cert = LoadOrCreateCert(); } catch { _cert = null; }
             lock (_pinLock) RotatePinLocked();
+            LoadTokens();
             _ = AcceptLoopAsync(listener, _cts.Token);
             _ = ActivityLoopAsync(_cts.Token);
         }
@@ -181,6 +227,7 @@ namespace Aurora.App.Services
         public void RevokeAll()
         {
             _sessions.Clear();
+            SaveTokens();
             PairedDevicesChanged?.Invoke(this, EventArgs.Empty);
         }
 
@@ -199,7 +246,9 @@ namespace Aurora.App.Services
             {
                 if (!IsRunning || DateTimeOffset.UtcNow < _lockedUntil) return null;
                 if (DateTimeOffset.UtcNow >= _pinExpires) RotatePinLocked();
-                var ok = CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(_pin), Encoding.UTF8.GetBytes(pin ?? ""));
+                var given = Encoding.UTF8.GetBytes((pin ?? "").Trim());
+                var ok = CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(_pin), given)
+                    | CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(LinkKey), given);
                 if (!ok)
                 {
                     if (++_failures >= MaxFailures)
@@ -215,6 +264,7 @@ namespace Aurora.App.Services
             }
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             _sessions[token] = new List<ChatMessage>();
+            SaveTokens();
             _states[token] = new PhoneState { LastSeen = DateTimeOffset.UtcNow };
             PairedDevicesChanged?.Invoke(this, EventArgs.Empty);
             return token;
@@ -331,7 +381,7 @@ namespace Aurora.App.Services
                     {
                         case "/sync":
                         {
-                            if (_states.TryGetValue(tok, out var st))
+                            var st = _states.GetOrAdd(tok, _ => new PhoneState());
                             {
                                 st.LastSeen = DateTimeOffset.UtcNow;
                                 st.Listening = doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("listening", out var l) && l.ValueKind == JsonValueKind.True;
@@ -355,6 +405,7 @@ namespace Aurora.App.Services
                             return ("200 OK", "application/json", "{\"ok\":true}");
                         case "/unlink":
                             _sessions.TryRemove(tok, out _);
+                            SaveTokens();
                             _states.TryRemove(tok, out _);
                             PairedDevicesChanged?.Invoke(this, EventArgs.Empty);
                             return ("200 OK", "application/json", "{\"ok\":true}");

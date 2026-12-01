@@ -95,6 +95,12 @@ namespace Aurora.App
                 Security = new InstallationSecurityService(System.IO.Path.Combine(AppSettings.ConfigDir, "security.lock"));
                 EmergencyStopButtons = new EmergencyStopButtonService();
 
+                if (PhoneLinkService.AutoStartEnabled)
+                {
+                    try { PhoneLink.Start(); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Startup] Phone link failed: {ex}"); }
+                }
+
                 if (firstRun)
                 {
                     var welcome = new Views.FirstRunWindow();
@@ -194,12 +200,6 @@ namespace Aurora.App
                 catch (Exception ex)
                 {
                     System.Diagnostics.Debug.WriteLine($"[Startup] Optional service initialization failed: {ex}");
-                }
-
-                if (PhoneLinkService.AutoStartEnabled)
-                {
-                    try { PhoneLink.Start(); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Startup] Phone link failed: {ex}"); }
                 }
             }
             catch (Exception ex)

@@ -48,8 +48,9 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
 </style></head><body>
 <header><span class="dot" id="dot"></span><h1 id="title">Aurora</h1><span id="state">Idle</span><button class="ib" id="stop" style="display:none">■</button></header>
 <div id="off">PC disconnected — reconnecting…</div>
-<div id="pair"><p>Enter the 6-digit PIN shown on your PC.</p>
-<input id="pin" inputmode="numeric" maxlength="6" autocomplete="off"><br><br><button id="go">Connect</button><div id="err"></div></div>
+<div id="pair"><p>Scan the QR code on your PC with your phone's camera to connect.</p>
+<input id="pin" type="hidden"><button id="go" style="display:none">Connect</button><button id="scan" class="ib" type="button">📷 Scan QR code</button><div id="err"></div>
+<video id="cam" playsinline muted style="display:none;width:100%;max-width:360px;margin-top:12px;border-radius:12px"></video></div>
 
 <div class="view" id="vhome">
   <div class="card"><h2>Aurora</h2><div id="hs">Loading…</div></div>
@@ -109,7 +110,7 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
 </nav>
 <div id="toast"></div>
 <script>
-let token=sessionStorage.getItem('t');
+let token=localStorage.getItem('t');
 const $=id=>document.getElementById(id);
 const P=(p,b)=>fetch(p,{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify(b||{})});
 let fs=+(localStorage.getItem('fs')||16),tts=localStorage.getItem('tts')==='1';
@@ -154,15 +155,15 @@ async function loadSettings(){
 }
 $('save').onclick=async()=>{try{const r=await P('/settings',{provider:$('prov').value,weatherSource:$('wsrc').value,weatherLocation:$('wloc').value,weatherPageUrl:$('wurl').value});
   if(r.ok){toast('Saved on your PC');loadSettings()}else toast('Could not save')}catch{toast('PC not reachable')}};
-function unpair(){sessionStorage.removeItem('t');token=null;location.reload()}
+function unpair(){localStorage.removeItem('t');token=null;location.reload()}
 function show(){$('pair').style.display='none';$('nav').style.display='flex';$('stop').style.display='inline-block';loadHistory();go('vchat');loadStatus();setMode();syncLoop();if(wake)startRec()}
 async function pair(pin){
   $('err').textContent='Connecting…';
   try{
     const r=await fetch('/pair',{method:'POST',body:JSON.stringify({pin})});
     const j=await r.json();
-    if(!r.ok){$('err').textContent=(j.error||'Could not connect.')+' Re-scan the newest QR code on your PC.';return}
-    token=j.token;sessionStorage.setItem('t',token);history.replaceState(null,'',location.pathname);$('err').textContent='';show();
+    if(!r.ok){$('err').textContent=(j.error||'Could not connect.')+' Re-scan the QR code on your PC.';return}
+    token=j.token;localStorage.setItem('t',token);history.replaceState(null,'',location.pathname);$('err').textContent='';show();
   }catch(e){$('err').textContent='Cannot reach Aurora on your PC. Make sure Aurora is open with the phone link started, then re-scan the QR code.'}
 }
 async function send(t){
@@ -173,6 +174,29 @@ async function send(t){
   busy=false;setMode();
 }
 $('go').onclick=()=>pair($('pin').value.trim());
+$('scan').onclick=async()=>{
+  const v=$('cam');
+  if(!window.isSecureContext||!navigator.mediaDevices){$('err').textContent='Camera needs the secure (https) link. Re-scan the QR code with your camera app and accept the certificate warning.';return}
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    v.srcObject=s;v.setAttribute('playsinline','');v.muted=true;v.style.display='block';await v.play();
+    $('err').textContent='Point the camera at the QR code on your PC…';
+    const stop=()=>{s.getTracks().forEach(t=>t.stop());v.style.display='none'};
+    const det='BarcodeDetector' in window?new BarcodeDetector({formats:['qr_code']}):null;
+    if(!det&&!window.jsQR){await new Promise(res=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';e.onload=res;e.onerror=res;document.head.appendChild(e)})}
+    if(!det&&!window.jsQR){stop();$('err').textContent='This browser cannot scan here. Use your phone camera app on the PC QR code, or type the PIN.';return}
+    const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+    const found=raw=>{const mm=raw.match(/(?:pin|key)=([0-9A-Fa-f]{6,64})/)||raw.match(/^\d{6}$/);if(!mm)return false;stop();const p=mm[1]||mm[0];$('pin').value=p;pair(p);return true};
+    const tick=async()=>{
+      if(v.style.display==='none')return;
+      try{
+        if(det){const r=await det.detect(v);for(const b of r)if(found(b.rawValue))return}
+        else if(v.videoWidth){cv.width=v.videoWidth;cv.height=v.videoHeight;cx.drawImage(v,0,0);const d=cx.getImageData(0,0,cv.width,cv.height);const q=jsQR(d.data,d.width,d.height);if(q&&found(q.data))return}
+      }catch{}
+      setTimeout(tick,250)};
+    tick();
+  }catch(e){$('err').textContent='Camera blocked or unavailable. Allow camera access in the browser, or type the PIN.'}
+};
 $('f').onsubmit=e=>{e.preventDefault();const t=$('t').value.trim();$('t').value='';send(t)};
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>send(c.textContent));
 document.querySelectorAll('[data-ask]').forEach(c=>c.onclick=()=>send(c.dataset.ask));
@@ -200,7 +224,7 @@ function startRec(){
 }
 if(!SR)$('mic').style.display='none';else $('mic').onclick=()=>{if(!secure)return toast('Voice needs https. Re-scan the QR code.');if(rec){wake=false;rec.stop()}else{wake=false;startRec()}};
 $('ww').onclick=()=>{if(!SR||!secure)return toast('Needs https and a supported browser');wake=!wake;localStorage.setItem('ww',wake?'1':'0');applySettings();if(wake){if(rec)rec.abort();setTimeout(startRec,100)}else if(rec)rec.stop();setMode()};
-const m=location.hash.match(/pin=(\d{6})/);
+const m=location.hash.match(/(?:pin|key)=([0-9A-Fa-f]{6,64})/);
 if(m){$('pin').value=m[1];pair(m[1])}else if(token)show();
 </script></body></html>
 """;
