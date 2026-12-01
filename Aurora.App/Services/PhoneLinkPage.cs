@@ -8,7 +8,7 @@ namespace Aurora.App.Services
 <style>
 :root{--fs:16px}
 *{box-sizing:border-box}
-body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#0B0E14;color:#fff;display:flex;flex-direction:column;height:100dvh;font-size:var(--fs)}
+body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#0B0E14;color:#fff;display:flex;flex-direction:column;height:100vh;height:100dvh;font-size:var(--fs)}
 header{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#12161F}
 header h1{flex:1;margin:0;font-size:1.15em}
 .dot{width:10px;height:10px;border-radius:50%;background:#F0745C}.dot.ok{background:#6BE675}
@@ -110,15 +110,16 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
 </nav>
 <div id="toast"></div>
 <script>
-let token=localStorage.getItem('t');
+const LS=(()=>{try{localStorage.setItem('_','1');return localStorage}catch(e){const m={};return{getItem:k=>k in m?m[k]:null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>{delete m[k]}}}})();
+let token=LS.getItem('t');
 const $=id=>document.getElementById(id);
 const P=(p,b)=>fetch(p,{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify(b||{})});
-let fs=+(localStorage.getItem('fs')||16),tts=localStorage.getItem('tts')==='1';
-function applySettings(){document.documentElement.style.setProperty('--fs',fs+'px');$('tts').textContent=tts?'On':'Off';$('ww').textContent=wake?'On':'Off';localStorage.setItem('fs',fs);localStorage.setItem('tts',tts?'1':'0')}
+let fs=+(LS.getItem('fs')||16),tts=LS.getItem('tts')==='1';
+function applySettings(){document.documentElement.style.setProperty('--fs',fs+'px');$('tts').textContent=tts?'On':'Off';$('ww').textContent=wake?'On':'Off';LS.setItem('fs',fs);LS.setItem('tts',tts?'1':'0')}
 applySettings();
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2200)}
 function add(c,t){const d=document.createElement('div');d.className='m '+c;d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;return d}
-let mode='idle',micOn=false,wake=localStorage.getItem('ww')==='1',rec=null,busy=false,speaking=false;
+let mode='idle',micOn=false,wake=LS.getItem('ww')==='1',rec=null,busy=false,speaking=false;
 function setMode(){mode=speaking?'speaking':busy?'thinking':micOn?'listening':'idle';const s=$('state');s.className=mode;
   s.textContent={idle:wake?'Waiting for "Hey Aurora"':'Idle',listening:'Listening…',thinking:'Thinking…',speaking:'Speaking…'}[mode];s.style.display=token?'inline-block':'none'}
 function speak(t){if(tts&&window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.onstart=()=>{speaking=true;setMode()};u.onend=u.onerror=()=>{speaking=false;setMode()};speechSynthesis.speak(u)}}
@@ -155,16 +156,16 @@ async function loadSettings(){
 }
 $('save').onclick=async()=>{try{const r=await P('/settings',{provider:$('prov').value,weatherSource:$('wsrc').value,weatherLocation:$('wloc').value,weatherPageUrl:$('wurl').value});
   if(r.ok){toast('Saved on your PC');loadSettings()}else toast('Could not save')}catch{toast('PC not reachable')}};
-function unpair(explicit){localStorage.removeItem('t');token=null;if(explicit)localStorage.removeItem('k');location.reload()}
+function unpair(explicit){LS.removeItem('t');token=null;if(explicit)LS.removeItem('k');location.reload()}
 function show(){$('pair').style.display='none';$('nav').style.display='flex';$('stop').style.display='inline-block';loadHistory();go('vchat');loadStatus();setMode();syncLoop();if(wake)startRec()}
 async function pair(pin){
   $('err').textContent='Connecting…';
   try{
     const r=await fetch('/pair',{method:'POST',body:JSON.stringify({pin})});
     const j=await r.json();
-    if(!r.ok){if(pin.length>=32)localStorage.removeItem('k');$('err').textContent=(j.error||'Could not connect.')+' Re-scan the QR code on your PC.';return}
-    if(pin.length>=32)localStorage.setItem('k',pin);
-    token=j.token;localStorage.setItem('t',token);history.replaceState(null,'',location.pathname);$('err').textContent='';show();
+    if(!r.ok){if(pin.length>=32)LS.removeItem('k');$('err').textContent=(j.error||'Could not connect.')+' Re-scan the QR code on your PC.';return}
+    if(pin.length>=32)LS.setItem('k',pin);
+    token=j.token;LS.setItem('t',token);history.replaceState(null,'',location.pathname);$('err').textContent='';show();
   }catch(e){$('err').textContent='Cannot reach Aurora on your PC. Make sure Aurora is open with the phone link started, then re-scan the QR code.'}
 }
 async function send(t){
@@ -180,7 +181,7 @@ const rawToPin=raw=>{const mm=raw.match(/(?:pin|key)=([0-9A-Fa-f]{6,64})/)||raw.
 $('shot').onchange=async()=>{
   const f=$('shot').files[0];if(!f)return;$('err').textContent='Reading QR code…';
   try{
-    const bm=await createImageBitmap(f);const k=Math.min(1,1000/Math.max(bm.width,bm.height));const cv=document.createElement('canvas');cv.width=Math.round(bm.width*k);cv.height=Math.round(bm.height*k);const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(bm,0,0,cv.width,cv.height);
+    const bm=await(window.createImageBitmap?createImageBitmap(f):new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=no;im.src=URL.createObjectURL(f)}));const k=Math.min(1,1000/Math.max(bm.width,bm.height));const cv=document.createElement('canvas');cv.width=Math.round(bm.width*k);cv.height=Math.round(bm.height*k);const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(bm,0,0,cv.width,cv.height);
     let raw=null;
     if('BarcodeDetector' in window){try{const r=await new BarcodeDetector({formats:['qr_code']}).detect(cv);if(r.length)raw=r[0].rawValue}catch{}}
     if(!raw){await loadQr();if(window.jsQR){const d=cx.getImageData(0,0,cv.width,cv.height);const q=jsQR(d.data,d.width,d.height);if(q)raw=q.data}}
@@ -233,14 +234,14 @@ function startRec(){
   r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;const t=e.results[i][0].transcript.trim();
     if(wake){const m=t.match(/^(?:hey|hi|okay|ok)[, ]+aurora[,. ]*(.*)$/i);if(m){if(m[1])send(m[1]);else toast('Listening — go ahead');}}
     else send(t)}};
-  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){wake=false;localStorage.setItem('ww','0');applySettings();toast('Mic blocked. Allow microphone access.')}};
+  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){wake=false;LS.setItem('ww','0');applySettings();toast('Mic blocked. Allow microphone access.')}};
   r.onend=()=>{micOn=false;rec=null;setMode();if(wake&&token)setTimeout(startRec,300)};
   try{r.start()}catch{rec=null}
 }
 if(!SR)$('mic').style.display='none';else $('mic').onclick=()=>{if(!secure)return toast('Voice needs https. Re-scan the QR code.');if(rec){wake=false;rec.stop()}else{wake=false;startRec()}};
-$('ww').onclick=()=>{if(!SR||!secure)return toast('Needs https and a supported browser');wake=!wake;localStorage.setItem('ww',wake?'1':'0');applySettings();if(wake){if(rec)rec.abort();setTimeout(startRec,100)}else if(rec)rec.stop();setMode()};
+$('ww').onclick=()=>{if(!SR||!secure)return toast('Needs https and a supported browser');wake=!wake;LS.setItem('ww',wake?'1':'0');applySettings();if(wake){if(rec)rec.abort();setTimeout(startRec,100)}else if(rec)rec.stop();setMode()};
 const m=location.hash.match(/(?:pin|key)=([0-9A-Fa-f]{6,64})/);
-if(m){$('pin').value=m[1];pair(m[1])}else if(token)show();else if(localStorage.getItem('k'))pair(localStorage.getItem('k'));
+if(m){$('pin').value=m[1];pair(m[1])}else if(token)show();else if(LS.getItem('k'))pair(LS.getItem('k'));
 </script></body></html>
 """;
     }

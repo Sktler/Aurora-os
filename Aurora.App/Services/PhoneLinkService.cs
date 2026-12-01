@@ -289,7 +289,7 @@ namespace Aurora.App.Services
             {
                 try
                 {
-                    client.ReceiveTimeout = client.SendTimeout = 60000;
+                    client.ReceiveTimeout = client.SendTimeout = 15000;
                     Stream stream = client.GetStream();
                     var peek = new byte[1];
                     var got = client.Client.Receive(peek, SocketFlags.Peek);
