@@ -157,10 +157,13 @@ $('save').onclick=async()=>{try{const r=await P('/settings',{provider:$('prov').
 function unpair(){sessionStorage.removeItem('t');token=null;location.reload()}
 function show(){$('pair').style.display='none';$('nav').style.display='flex';$('stop').style.display='inline-block';loadHistory();go('vchat');loadStatus();setMode();syncLoop();if(wake)startRec()}
 async function pair(pin){
-  const r=await fetch('/pair',{method:'POST',body:JSON.stringify({pin})});
-  const j=await r.json();
-  if(!r.ok){$('err').textContent=j.error||'Could not connect.';return}
-  token=j.token;sessionStorage.setItem('t',token);history.replaceState(null,'',location.pathname);show();
+  $('err').textContent='Connecting…';
+  try{
+    const r=await fetch('/pair',{method:'POST',body:JSON.stringify({pin})});
+    const j=await r.json();
+    if(!r.ok){$('err').textContent=(j.error||'Could not connect.')+' Re-scan the newest QR code on your PC.';return}
+    token=j.token;sessionStorage.setItem('t',token);history.replaceState(null,'',location.pathname);$('err').textContent='';show();
+  }catch(e){$('err').textContent='Cannot reach Aurora on your PC. Make sure Aurora is open with the phone link started, then re-scan the QR code.'}
 }
 async function send(t){
   if(!t)return;go('vchat');add('u',t);const w=add('a','…');busy=true;setMode();
@@ -198,7 +201,7 @@ function startRec(){
 if(!SR)$('mic').style.display='none';else $('mic').onclick=()=>{if(!secure)return toast('Voice needs https. Re-scan the QR code.');if(rec){wake=false;rec.stop()}else{wake=false;startRec()}};
 $('ww').onclick=()=>{if(!SR||!secure)return toast('Needs https and a supported browser');wake=!wake;localStorage.setItem('ww',wake?'1':'0');applySettings();if(wake){if(rec)rec.abort();setTimeout(startRec,100)}else if(rec)rec.stop();setMode()};
 const m=location.hash.match(/pin=(\d{6})/);
-if(token)show();else if(m)pair(m[1]);
+if(m){$('pin').value=m[1];pair(m[1])}else if(token)show();
 </script></body></html>
 """;
     }

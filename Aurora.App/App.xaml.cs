@@ -195,6 +195,12 @@ namespace Aurora.App
                 {
                     System.Diagnostics.Debug.WriteLine($"[Startup] Optional service initialization failed: {ex}");
                 }
+
+                if (Settings.PhoneLinkEnabled)
+                {
+                    try { PhoneLink.Start(); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Startup] Phone link failed: {ex}"); }
+                }
             }
             catch (Exception ex)
             {

@@ -66,7 +66,8 @@ namespace Aurora.App.Views
             PhoneLinkToggle.Content = Localizer.GetUiText(link.IsRunning ? "Stop phone link" : "Start phone link");
             PhoneLinkDetails.Visibility = link.IsRunning ? Visibility.Visible : Visibility.Collapsed;
             if (!link.IsRunning) return;
-
+            link.PairedDevicesChanged -= PhoneLink_PairedChanged;
+            link.PairedDevicesChanged += PhoneLink_PairedChanged;
             var addresses = PhoneLinkService.GetLanAddresses();
             if (addresses.Count == 0)
             {
@@ -77,7 +78,7 @@ namespace Aurora.App.Views
             }
 
             var url = link.PairingUrl(addresses[0])!;
-            PhoneAddressText.Text = Localizer.FormatUiText(            "Open on your phone: https://{0}:{1}", addresses[0], link.Port.ToString());
+            PhoneAddressText.Text = Localizer.FormatUiText("Open on your phone: https://{0}:{1}", addresses[0], link.Port.ToString());
             PhonePinText.Text = Localizer.FormatUiText("PIN: {0}", link.CurrentPin);
             PhoneQrImage.Source = BuildQr(url);
                         PhoneStatusText.Text = Localizer.FormatUiText("Phones online: {0}, listening: {1}. The PIN changes every 5 minutes. First visit: accept the browser's certificate warning (needed for the phone mic).", link.OnlinePhoneCount.ToString(), link.ListeningPhoneCount.ToString());
@@ -115,6 +116,8 @@ namespace Aurora.App.Views
                     App.PhoneLink.PairedDevicesChanged -= PhoneLink_PairedChanged;
                     App.PhoneLink.PairedDevicesChanged += PhoneLink_PairedChanged;
                 }
+                App.Settings.PhoneLinkEnabled = App.PhoneLink.IsRunning;
+                App.Settings.Save();
                 RefreshPhoneLinkUi();
             }
             catch (Exception ex)
