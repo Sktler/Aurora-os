@@ -32,6 +32,7 @@ namespace Aurora.App
             return AI.SendAsync("You are Aurora, a friendly AI companion chatting with the user from their phone. Reply briefly. " + ViewModels.CompanionViewModel.HumanStyleGuidance, history, message);
                     })
                     {
+                        SettingsHandler = PhoneSettings,
                         StatusProvider = () => new Dictionary<string, string>
                         {
                             ["provider"] = string.IsNullOrWhiteSpace(Settings?.ChatProvider) ? "gemini" : Settings!.ChatProvider,
@@ -430,6 +431,41 @@ namespace Aurora.App
             {
                 throw new InvalidOperationException("The active AI provider was disconnected for this session, but its cleared credential could not be saved to local settings.", ex);
             }
+        }
+
+        private static readonly string[] PhoneProviders = { "gemini", "openai", "claude", "groq", "copilot" };
+        private static readonly string[] PhoneWeatherSources = { "nws", "openmeteo", "web" };
+
+        /// <summary>Read or update the non-secret settings exposed to a linked phone. API keys and local-only mode stay PC-only.</summary>
+        private static Dictionary<string, string> PhoneSettings(Dictionary<string, string>? changes)
+        {
+            var result = new Dictionary<string, string>();
+            Current.Dispatcher.Invoke(() =>
+            {
+                var s = Settings;
+                if (changes != null)
+                {
+                    if (changes.TryGetValue("provider", out var p) && PhoneProviders.Contains(p) && p != s.ChatProvider)
+                    {
+                        s.ChatProvider = p;
+                        AI = BuildChatEngine();
+                        lock (CompanionEngines) CompanionEngines.Clear();
+                        AIProviderStatusChanged?.Invoke(null, EventArgs.Empty);
+                    }
+                    if (changes.TryGetValue("weatherLocation", out var wl)) s.WeatherLocation = wl.Trim();
+                    if (changes.TryGetValue("weatherSource", out var ws) && PhoneWeatherSources.Contains(ws)) s.WeatherSource = ws;
+                    if (changes.TryGetValue("weatherPageUrl", out var wu)) s.WeatherPageUrl = wu.Trim();
+                    try { s.Save(); } catch { }
+                }
+                result["provider"] = s.ChatProvider;
+                result["providers"] = string.Join(",", PhoneProviders);
+                result["weatherLocation"] = s.WeatherLocation ?? "";
+                result["weatherSource"] = s.WeatherSource ?? "nws";
+                result["weatherPageUrl"] = s.WeatherPageUrl ?? "";
+                result["localOnly"] = s.LocalOnlyMode.ToString().ToLowerInvariant();
+                result["aiReady"] = (AI?.IsConfigured == true).ToString().ToLowerInvariant();
+            });
+            return result;
         }
 
         public static void RefreshIntegrationClients()
