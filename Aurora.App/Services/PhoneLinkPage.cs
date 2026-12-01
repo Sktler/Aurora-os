@@ -155,14 +155,15 @@ async function loadSettings(){
 }
 $('save').onclick=async()=>{try{const r=await P('/settings',{provider:$('prov').value,weatherSource:$('wsrc').value,weatherLocation:$('wloc').value,weatherPageUrl:$('wurl').value});
   if(r.ok){toast('Saved on your PC');loadSettings()}else toast('Could not save')}catch{toast('PC not reachable')}};
-function unpair(){localStorage.removeItem('t');token=null;location.reload()}
+function unpair(explicit){localStorage.removeItem('t');token=null;if(explicit)localStorage.removeItem('k');location.reload()}
 function show(){$('pair').style.display='none';$('nav').style.display='flex';$('stop').style.display='inline-block';loadHistory();go('vchat');loadStatus();setMode();syncLoop();if(wake)startRec()}
 async function pair(pin){
   $('err').textContent='Connecting…';
   try{
     const r=await fetch('/pair',{method:'POST',body:JSON.stringify({pin})});
     const j=await r.json();
-    if(!r.ok){$('err').textContent=(j.error||'Could not connect.')+' Re-scan the QR code on your PC.';return}
+    if(!r.ok){if(pin.length>=32)localStorage.removeItem('k');$('err').textContent=(j.error||'Could not connect.')+' Re-scan the QR code on your PC.';return}
+    if(pin.length>=32)localStorage.setItem('k',pin);
     token=j.token;localStorage.setItem('t',token);history.replaceState(null,'',location.pathname);$('err').textContent='';show();
   }catch(e){$('err').textContent='Cannot reach Aurora on your PC. Make sure Aurora is open with the phone link started, then re-scan the QR code.'}
 }
@@ -221,7 +222,7 @@ $('fm').onclick=()=>{fs=Math.max(12,fs-2);applySettings()};
 $('fp').onclick=()=>{fs=Math.min(28,fs+2);applySettings()};
 $('tts').onclick=()=>{tts=!tts;applySettings();if(tts)speak('Reading replies aloud.')};
 $('clr').onclick=async()=>{if(confirm('Clear this chat?')){await P('/clear');loadHistory()}};
-$('unl').onclick=async()=>{if(confirm('Unlink this phone?')){await P('/unlink');unpair()}};
+$('unl').onclick=async()=>{if(confirm('Unlink this phone?')){await P('/unlink');unpair(true)}};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const secure=window.isSecureContext;
 if(!secure)$('secnote').textContent='Mic and wake word need a secure (https) connection. Re-scan the QR code and accept the certificate warning.';
@@ -239,7 +240,7 @@ function startRec(){
 if(!SR)$('mic').style.display='none';else $('mic').onclick=()=>{if(!secure)return toast('Voice needs https. Re-scan the QR code.');if(rec){wake=false;rec.stop()}else{wake=false;startRec()}};
 $('ww').onclick=()=>{if(!SR||!secure)return toast('Needs https and a supported browser');wake=!wake;localStorage.setItem('ww',wake?'1':'0');applySettings();if(wake){if(rec)rec.abort();setTimeout(startRec,100)}else if(rec)rec.stop();setMode()};
 const m=location.hash.match(/(?:pin|key)=([0-9A-Fa-f]{6,64})/);
-if(m){$('pin').value=m[1];pair(m[1])}else if(token)show();
+if(m){$('pin').value=m[1];pair(m[1])}else if(token)show();else if(localStorage.getItem('k'))pair(localStorage.getItem('k'));
 </script></body></html>
 """;
     }

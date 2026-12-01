@@ -228,6 +228,8 @@ namespace Aurora.App.Services
         {
             _sessions.Clear();
             SaveTokens();
+            _linkKey = null;
+            try { File.Delete(KeyPath); } catch { }
             PairedDevicesChanged?.Invoke(this, EventArgs.Empty);
         }
 
