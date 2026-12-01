@@ -30,7 +30,17 @@ namespace Aurora.App
         {
             if (AI == null || !AI.IsConfigured) return Task.FromResult("Aurora has no AI provider configured on the PC yet.");
             return AI.SendAsync("You are Aurora, a friendly AI companion chatting with the user from their phone. Reply briefly. " + ViewModels.CompanionViewModel.HumanStyleGuidance, history, message);
-        });
+                    })
+                    {
+                        StatusProvider = () => new Dictionary<string, string>
+                        {
+                            ["provider"] = string.IsNullOrWhiteSpace(Settings?.ChatProvider) ? "gemini" : Settings!.ChatProvider,
+                            ["aiReady"] = (AI?.IsConfigured == true).ToString().ToLowerInvariant(),
+                            ["weather"] = Settings?.WeatherLocation ?? "",
+                            ["wakeWord"] = WakeWord?.IsEnabled == true ? "on" : "off",
+                            ["localOnly"] = (Settings?.LocalOnlyMode == true).ToString().ToLowerInvariant(),
+                        }
+                    };
         public static WebSearchClient WebSearch { get; private set; } = null!;
         public static SpotifyClient Spotify { get; private set; } = null!;
         public static CameraService Camera { get; private set; } = null!;
