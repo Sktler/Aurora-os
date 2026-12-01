@@ -95,11 +95,8 @@ namespace Aurora.App
                 Security = new InstallationSecurityService(System.IO.Path.Combine(AppSettings.ConfigDir, "security.lock"));
                 EmergencyStopButtons = new EmergencyStopButtonService();
 
-                if (PhoneLinkService.AutoStartEnabled)
-                {
-                    try { PhoneLink.Start(); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Startup] Phone link failed: {ex}"); }
-                }
+                try { PhoneLink.Start(); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Startup] Phone link failed: {ex}"); }
 
                 if (firstRun)
                 {
