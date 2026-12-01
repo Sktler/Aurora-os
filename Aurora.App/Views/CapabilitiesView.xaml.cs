@@ -116,8 +116,7 @@ namespace Aurora.App.Views
                     App.PhoneLink.PairedDevicesChanged -= PhoneLink_PairedChanged;
                     App.PhoneLink.PairedDevicesChanged += PhoneLink_PairedChanged;
                 }
-                App.Settings.PhoneLinkEnabled = App.PhoneLink.IsRunning;
-                App.Settings.Save();
+                PhoneLinkService.AutoStartEnabled = App.PhoneLink.IsRunning;
                 RefreshPhoneLinkUi();
             }
             catch (Exception ex)

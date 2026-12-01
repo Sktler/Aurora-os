@@ -44,6 +44,24 @@ namespace Aurora.App.Services
         public event EventHandler? PairedDevicesChanged;
         public int PairedDeviceCount => _sessions.Count;
 
+        private static string AutoStartFlagPath => Path.Combine(AppSettings.ConfigDir, "phone-link.enabled");
+
+        /// <summary>Kept in its own file because profile switching rewrites settings.json.</summary>
+        public static bool AutoStartEnabled
+        {
+            get { try { return File.Exists(AutoStartFlagPath); } catch { return false; } }
+            set
+            {
+                try
+                {
+                    Directory.CreateDirectory(AppSettings.ConfigDir);
+                    if (value) File.WriteAllText(AutoStartFlagPath, "1");
+                    else if (File.Exists(AutoStartFlagPath)) File.Delete(AutoStartFlagPath);
+                }
+                catch { }
+            }
+        }
+
         private sealed class PhoneState { public DateTimeOffset LastSeen; public bool Listening; public string Mode = "idle"; }
         private readonly ConcurrentDictionary<string, PhoneState> _states = new();
         private (int Online, int Listening) _lastActivity;
