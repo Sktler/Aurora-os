@@ -70,6 +70,34 @@ namespace Aurora.App.Services
             return 2;
         }
 
+        private System.Security.Cryptography.X509Certificates.X509Certificate2? _cert;
+
+        private static System.Security.Cryptography.X509Certificates.X509Certificate2 LoadOrCreateCert()
+        {
+            const string pw = "aurora-phone-link";
+            var path = Path.Combine(AppSettings.ConfigDir, "phone-link.pfx");
+            const System.Security.Cryptography.X509Certificates.X509KeyStorageFlags flags = System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable;
+            try
+            {
+                if (File.Exists(path))
+                {
+                    var existing = new System.Security.Cryptography.X509Certificates.X509Certificate2(path, pw, flags);
+                    if (existing.NotAfter > DateTime.Now.AddDays(14)) return existing;
+                }
+            }
+            catch { }
+            using var rsa = RSA.Create(2048);
+            var req = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=Aurora Phone Link", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var san = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+            san.AddDnsName("localhost");
+            foreach (var ip in GetLanAddresses()) san.AddIpAddress(IPAddress.Parse(ip));
+            req.CertificateExtensions.Add(san.Build());
+            using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+            var pfx = cert.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx, pw);
+            try { Directory.CreateDirectory(AppSettings.ConfigDir); File.WriteAllBytes(path, pfx); } catch { }
+            return new System.Security.Cryptography.X509Certificates.X509Certificate2(pfx, pw, flags);
+        }
+
         public string CurrentPin
         {
             get
@@ -94,6 +122,7 @@ namespace Aurora.App.Services
             Port = port;
             _cts = new CancellationTokenSource();
             lock (_pinLock) RotatePinLocked();
+            try { _cert = LoadOrCreateCert(); } catch { _cert = null; }
             _ = AcceptLoopAsync(listener, _cts.Token);
         }
 
@@ -166,7 +195,15 @@ namespace Aurora.App.Services
                 try
                 {
                     client.ReceiveTimeout = client.SendTimeout = 60000;
-                    var stream = client.GetStream();
+                    Stream stream = client.GetStream();
+                    var peek = new byte[1];
+                    if (client.Client.Receive(peek, SocketFlags.Peek) == 1 && peek[0] == 0x16)
+                    {
+                        if (_cert == null) return;
+                        var ssl = new System.Net.Security.SslStream(stream, false);
+                        await ssl.AuthenticateAsServerAsync(_cert, false, System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13, false);
+                        stream = ssl;
+                    }
                     var (method, path, headers, body) = await ReadRequestAsync(stream, ct);
                     var (status, contentType, payload) = await RouteAsync(method, path, headers, body);
                     var bytes = Encoding.UTF8.GetBytes(payload);
@@ -178,7 +215,7 @@ namespace Aurora.App.Services
             }
         }
 
-        private static async Task<(string Method, string Path, Dictionary<string, string> Headers, string Body)> ReadRequestAsync(NetworkStream stream, CancellationToken ct)
+        private static async Task<(string Method, string Path, Dictionary<string, string> Headers, string Body)> ReadRequestAsync(Stream stream, CancellationToken ct)
         {
             var buffer = new List<byte>();
             var one = new byte[1];

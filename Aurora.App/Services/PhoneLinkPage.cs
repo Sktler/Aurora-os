@@ -83,6 +83,8 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
   <div class="card" style="margin-top:12px"><h2>This phone</h2>
     <div class="row"><span>Text size</span><span><button class="ib" id="fm">A−</button> <button class="ib" id="fp">A+</button></span></div>
     <div class="row"><span>Read replies aloud</span><button class="ib" id="tts">Off</button></div>
+    <div class="row"><span>Phone permissions</span><button class="ib" id="perm">Allow…</button></div>
+    <div id="permres" style="font-size:.85em;color:#b8c0d0;margin:6px 0"></div>
     <button class="wide danger" id="unl">⛔ Unlink this phone</button>
   </div>
 </div>
@@ -161,8 +163,23 @@ $('fp').onclick=()=>{fs=Math.min(28,fs+2);applySettings()};
 $('tts').onclick=()=>{tts=!tts;applySettings();if(tts)speak('Reading replies aloud.')};
 $('clr').onclick=async()=>{if(confirm('Clear this chat?')){await P('/clear');loadHistory()}};
 $('unl').onclick=async()=>{if(confirm('Unlink this phone?')){await P('/unlink');unpair()}};
+$('perm').onclick=async()=>{
+  const out=$('permres');
+  if(!window.isSecureContext){
+    if(confirm('Location, camera and microphone permissions need the secure link (your browser will show a one-time certificate warning). Open it now?'))location.href='https://'+location.host+'/#t='+token;
+    return}
+  const res=[];
+  const step=async(name,fn)=>{out.textContent='Asking for '+name+'…';try{await fn();res.push(name+': allowed ✔')}catch(e){res.push(name+': blocked ✖')}out.textContent=res.join('  •  ')};
+  await step('Location',()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(ok,no,{timeout:15000}):no()));
+  await step('Camera',async()=>{const s=await navigator.mediaDevices.getUserMedia({video:true});s.getTracks().forEach(t=>t.stop())});
+  await step('Microphone',async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop())});
+  await step('Notifications',async()=>{if(!window.Notification)throw 0;if(await Notification.requestPermission()!=='granted')throw 0});
+  out.textContent=res.join('  •  ')+'. If any are blocked, enable them in your browser site settings.';
+};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!SR)$('mic').style.display='none';else $('mic').onclick=()=>{const r=new SR();r.lang=navigator.language||'en-US';r.onresult=e=>send(e.results[0][0].transcript);r.onerror=()=>toast('Voice input may need HTTPS on this phone. Type instead.');r.start();toast('Listening…')};
+const th=location.hash.match(/t=([0-9A-Fa-f]{64})/);
+if(th){token=th[1];sessionStorage.setItem('t',token);history.replaceState(null,'',location.pathname)}
 const m=location.hash.match(/pin=(\d{6})/);
 if(token)show();else if(m)pair(m[1]);
 </script></body></html>
