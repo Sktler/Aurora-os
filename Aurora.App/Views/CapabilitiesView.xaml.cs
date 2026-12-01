@@ -78,10 +78,10 @@ namespace Aurora.App.Views
             }
 
             var url = link.PairingUrl(addresses[0])!;
-            PhoneAddressText.Text = Localizer.FormatUiText("Open on your phone: https://{0}:{1}", addresses[0], link.Port.ToString());
+            PhoneAddressText.Text = Localizer.FormatUiText("Open on your phone: http://{0}:{1}", addresses[0], link.Port.ToString());
             PhonePinText.Text = Localizer.GetUiText("Scan this QR code with your phone camera. It never expires.");
             PhoneQrImage.Source = BuildQr(url);
-            PhoneStatusText.Text = Localizer.FormatUiText("Phones online: {0}, listening: {1}. First visit: accept the browser's certificate warning (needed for the phone mic).", link.OnlinePhoneCount.ToString(), link.ListeningPhoneCount.ToString());
+            PhoneStatusText.Text = Localizer.FormatUiText("Phones online: {0}, listening: {1}. Chat works over plain Wi-Fi with no warning. The phone mic and camera need the secure https link (one-time certificate warning).", link.OnlinePhoneCount.ToString(), link.ListeningPhoneCount.ToString());
         }
 
         private static System.Windows.Media.Imaging.BitmapSource BuildQr(string text)

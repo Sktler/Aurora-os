@@ -196,7 +196,7 @@ namespace Aurora.App.Services
         }
 
         public string? PairingUrl(string host) =>
-            IsRunning ? $"https://{host}:{Port}/#key={LinkKey}" : null;
+            IsRunning ? $"http://{host}:{Port}/#key={LinkKey}" : null;
 
         public void Start(int port = DefaultPort)
         {
@@ -302,14 +302,6 @@ namespace Aurora.App.Services
                     }
                     var secure = stream is System.Net.Security.SslStream;
                     var (method, path, headers, body) = await ReadRequestAsync(stream, ct);
-                    if (!secure && _cert != null)
-                    {
-                        var hostHeader = headers.TryGetValue("Host", out var h) ? h : "localhost";
-                        var host = hostHeader.Split(':')[0];
-                        var redirect = $"HTTP/1.1 302 Found\r\nLocation: https://{host}:{Port}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                        await stream.WriteAsync(Encoding.ASCII.GetBytes(redirect), ct);
-                        return;
-                    }
                     var (status, contentType, payload) = await RouteAsync(method, path, headers, body);
                     var bytes = Encoding.UTF8.GetBytes(payload);
                     var head = $"HTTP/1.1 {status}\r\nContent-Type: {contentType}; charset=utf-8\r\nContent-Length: {bytes.Length}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n";

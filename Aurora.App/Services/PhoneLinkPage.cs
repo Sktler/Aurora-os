@@ -226,7 +226,7 @@ $('clr').onclick=async()=>{if(confirm('Clear this chat?')){await P('/clear');loa
 $('unl').onclick=async()=>{if(confirm('Unlink this phone?')){await P('/unlink');unpair(true)}};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const secure=window.isSecureContext;
-if(!secure)$('secnote').textContent='Mic and wake word need a secure (https) connection. Re-scan the QR code and accept the certificate warning.';
+if(!secure){const n=$('secnote');n.textContent='Chat works here. For the mic and wake word, ';const a=document.createElement('a');a.href='https://'+location.host+'/#key='+(LS.getItem('k')||'');a.textContent='open the secure link';a.style.color='#4FD8E8';n.appendChild(a);n.appendChild(document.createTextNode(' and accept the certificate warning once.'))}
 function startRec(){
   if(!SR||!secure||rec)return;
   const r=new SR();rec=r;r.lang=navigator.language||'en-US';r.continuous=wake;r.interimResults=false;
