@@ -111,7 +111,7 @@ namespace Aurora.App.Services
         }
 
         public string? PairingUrl(string host) =>
-            IsRunning ? $"http://{host}:{Port}/#pin={CurrentPin}" : null;
+            IsRunning ? $"https://{host}:{Port}/#pin={CurrentPin}" : null;
 
         public void Start(int port = DefaultPort)
         {
