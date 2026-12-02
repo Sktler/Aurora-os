@@ -47,6 +47,12 @@ label{display:block;font-size:.85em;color:#b8c0d0;margin:10px 0 4px}
 
 <div class="view" id="vhome">
   <div class="card"><h2>Aurora</h2><div id="hs">Loading…</div></div>
+  <div class="card"><h2>Spotify</h2>
+    <div id="np" style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><img id="npart" alt="" style="width:56px;height:56px;border-radius:8px;display:none"><div><b id="npt">Not playing</b><br><small id="npa" style="color:#7f8aa3"></small></div></div>
+    <div style="display:flex;gap:8px;margin-bottom:8px"><button class="ib" data-m="prev">⏮</button><button class="ib" data-m="play">▶</button><button class="ib" data-m="pause">⏸</button><button class="ib" data-m="next">⏭</button></div>
+    <div style="display:flex;gap:8px"><input type="text" id="mq" placeholder="Song, artist or playlist" style="flex:1"><button class="ib" id="mgo">Play</button></div>
+    <div id="mmsg" style="font-size:.85em;color:#b8c0d0;margin-top:6px"></div>
+  </div>
   <div class="card"><h2>Quick actions</h2>
     <button class="wide" data-ask="What's the weather today?">☼ Weather</button>
     <button class="wide" data-ask="What time is it?">⏰ Time</button>
@@ -115,7 +121,7 @@ function speak(t){if(tts&&window.speechSynthesis){speechSynthesis.cancel();speec
 const titles={vhome:'Aurora',vchat:'Chat',vhist:'History',vset:'Settings',vdiag:'Status'};
 function go(v){document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id===v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('title').textContent=titles[v];
-  if(v==='vhist')loadHistory();if(v==='vset')loadSettings();if(v==='vdiag'||v==='vhome')loadStatus();if(v==='vchat')$('log').scrollTop=1e9}
+  if(v==='vhist')loadHistory();if(v==='vset')loadSettings();if(v==='vdiag'||v==='vhome')loadStatus();if(v==='vhome')music('now','');if(v==='vchat')$('log').scrollTop=1e9}
 async function loadHistory(){
   try{const r=await P('/history');if(r.status==401)return unpair();const j=await r.json();const ms=j.messages||[];
   $('log').innerHTML='';ms.forEach(m=>add(m.role==='user'?'u':'a',m.content));if(!ms.length)add('a','Connected. Ask me anything.');
@@ -158,6 +164,14 @@ document.querySelectorAll('[data-ask]').forEach(c=>c.onclick=()=>send(c.dataset.
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
 $('stop').onclick=()=>{if(window.speechSynthesis)speechSynthesis.cancel()};
 $('rf').onclick=loadStatus;
+async function music(action,query){
+  try{const r=await P('/music',{action,query});if(r.status==401)return unpair();const j=await r.json();
+  $('mmsg').textContent=action&&action!=='now'?(j.message||''):(j.found==='false'||!j.found?(j.message||''):'');
+  $('npt').textContent=j.track||'Not playing';$('npa').textContent=j.artist?(j.artist+(j.playing==='true'?'':' (paused)')):'';
+  const a=$('npart');if(j.art){a.src=j.art;a.style.display='block'}else a.style.display='none'}catch{$('mmsg').textContent='PC not reachable.'}
+}
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>music(b.dataset.m));
+$('mgo').onclick=()=>{const q=$('mq').value.trim();if(q)music('search',q)};
 $('fm').onclick=()=>{fs=Math.max(12,fs-2);applySettings()};
 $('fp').onclick=()=>{fs=Math.min(28,fs+2);applySettings()};
 $('tts').onclick=()=>{tts=!tts;applySettings();if(tts)speak('Reading replies aloud.')};

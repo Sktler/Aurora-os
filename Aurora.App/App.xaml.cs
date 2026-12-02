@@ -33,6 +33,7 @@ namespace Aurora.App
                     })
                     {
                         SettingsHandler = PhoneSettings,
+                        MusicHandler = PhoneMusicAsync,
                         StatusProvider = () => new Dictionary<string, string>
                         {
                             ["provider"] = string.IsNullOrWhiteSpace(Settings?.ChatProvider) ? "gemini" : Settings!.ChatProvider,
@@ -243,6 +244,34 @@ namespace Aurora.App
             if (Voice?.IsListening != true) WakeWord?.Start();
             else WakeWord?.Stop();
         }
+        private static async Task<Dictionary<string, string>> PhoneMusicAsync(string action, string query)
+        {
+            var sp = Spotify;
+            if (sp == null || !sp.IsConfigured)
+                return new Dictionary<string, string> { ["message"] = "Spotify isn't connected on the PC. Connect it in Aurora > Integrations." };
+            string message = "";
+            switch (action)
+            {
+                case "play": message = await sp.ResumeAsync(); break;
+                case "pause": message = await sp.PauseAsync(); break;
+                case "next": message = await sp.SkipNextAsync(); break;
+                case "prev": message = await sp.SkipPreviousAsync(); break;
+                case "search":
+                    if (!string.IsNullOrWhiteSpace(query)) message = await sp.SearchAndPlayAsync(query.Trim());
+                    break;
+            }
+            var np = await sp.GetNowPlayingAsync();
+            return new Dictionary<string, string>
+            {
+                ["message"] = message,
+                ["found"] = np.Found.ToString().ToLowerInvariant(),
+                ["playing"] = np.IsPlaying.ToString().ToLowerInvariant(),
+                ["track"] = np.TrackName ?? "",
+                ["artist"] = np.Artist ?? "",
+                ["art"] = np.AlbumArtUrl ?? "",
+            };
+        }
+
         private static SpotifyClient BuildSpotifyClient() { var client = new SpotifyClient(Settings.SpotifyClientId, Settings.SpotifyRefreshToken); client.RefreshTokenRotated += newToken => { Settings.SpotifyRefreshToken = newToken; Settings.Save(); }; return client; }
         private static bool ActiveProviderIsConfigured() => Settings.ChatProvider switch { "groq" => !string.IsNullOrWhiteSpace(Settings.GroqApiKey), "openai" => !string.IsNullOrWhiteSpace(Settings.OpenAIApiKey), "claude" => !string.IsNullOrWhiteSpace(Settings.ClaudeApiKey), "copilot" => !string.IsNullOrWhiteSpace(Settings.GitHubCopilotApiKey), _ => !string.IsNullOrWhiteSpace(Settings.GeminiApiKey) };
         private static IChatEngine BuildChatEngine() => BuildChatEngine(Settings.ChatProvider, null);

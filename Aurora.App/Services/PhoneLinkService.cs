@@ -46,6 +46,7 @@ namespace Aurora.App.Services
 
         /// <summary>Supplies read-only PC status (provider, weather, etc.) for the phone's menu.</summary>
         public Func<Dictionary<string, string>>? StatusProvider { get; init; }
+        public Func<string, string, Task<Dictionary<string, string>>>? MusicHandler { get; init; }
         public Func<Dictionary<string, string>?, Dictionary<string, string>>? SettingsHandler { get; init; }
 
         public static IReadOnlyList<string> GetLanAddresses() =>
@@ -268,7 +269,7 @@ namespace Aurora.App.Services
                         ? ("403 Forbidden", "application/json", "{\"error\":\"Wrong or expired PIN, or too many attempts. Try again in a minute.\"}")
                         : ("200 OK", "application/json", JsonSerializer.Serialize(new { token }));
                 }
-                if (path is "/history" or "/clear" or "/status" or "/unlink" or "/settings")
+                if (path is "/history" or "/clear" or "/status" or "/unlink" or "/settings" or "/music")
                 {
                     var auth2 = headers.TryGetValue("Authorization", out var a2) ? a2 : "";
                     var tok = auth2.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth2[7..].Trim() : "";
@@ -281,6 +282,13 @@ namespace Aurora.App.Services
                             if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.EnumerateObject().Any())
                                 changes = doc.RootElement.EnumerateObject().Where(x => x.Value.ValueKind == JsonValueKind.String).ToDictionary(x => x.Name, x => x.Value.GetString() ?? "");
                             return ("200 OK", "application/json", JsonSerializer.Serialize(SettingsHandler?.Invoke(changes) ?? new Dictionary<string, string>()));
+                        case "/music":
+                            var act = doc.RootElement.TryGetProperty("action", out var ac) ? ac.GetString() ?? "" : "";
+                            var arg = doc.RootElement.TryGetProperty("query", out var qy) ? qy.GetString() ?? "" : "";
+                            var music = MusicHandler == null
+                                ? new Dictionary<string, string> { ["message"] = "Music isn't available." }
+                                : await MusicHandler(act, arg);
+                            return ("200 OK", "application/json", JsonSerializer.Serialize(music));
                         case "/history":
                             lock (hist) return ("200 OK", "application/json", JsonSerializer.Serialize(new { messages = hist.Select(h => new { role = h.Role, content = h.Content }).ToList() }));
                         case "/clear":
