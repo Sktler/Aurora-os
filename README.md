@@ -2,22 +2,9 @@
 
 Aurora is a Windows desktop AI companion application built with C# and WPF.
 
-## Documentation
+## Project tracking
 
-The full project documentation is in **[docs/README.md](docs/README.md)**.
-
-It covers:
-
-- Project overview and companion architecture
-- AI providers and model configuration
-- Voice and image generation
-- Weather, web search, and Spotify
-- SmartThings, Home Assistant, Hubitat, and Alexa
-- Local Windows tools and scoped file access
-- Memory and settings
-- Setup and development instructions
-- Known limitations and future work
-- Project structure
+Use [GitHub issues](https://github.com/Sktler/Aurora-os/issues) for requirements, decisions, and verification. The [Aurora project board](https://github.com/users/Sktler/projects/2) tracks priorities and progress.
 
 ## Security and recovery
 
@@ -54,4 +41,4 @@ Discovery is treated as untrusted metadata; a device must be authenticated and t
 - **Target:** .NET 11
 - **Repository:** `Sktler/Aurora-os`
 
-For the complete guide, see **[docs/README.md](docs/README.md)**.
+For agent instructions and the code map, start with [AGENTS.md](AGENTS.md).
