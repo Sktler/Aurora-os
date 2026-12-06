@@ -1,6 +1,6 @@
 # Aurora Windows ↔ Android connector protocol
 
-Issue #27 uses an application-layer authenticated protocol so Windows and Android remain independently functional.
+This contract covers signed device pairing, trust, and encrypted envelopes for the native connector in [issue #27](https://github.com/Sktler/Aurora-os/issues/27). The browser-based Phone Link has its own LAN listener, pairing flow, and session handling. See the [code map](README.md#phone-connections) when working on the phone page or its Tools controls.
 
 ## Security model
 
