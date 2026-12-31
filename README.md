@@ -1,5 +1,7 @@
 # Aurora
 
+> **This project has moved.** Current work is in [Sktler/aurora-web](https://github.com/Sktler/aurora-web). Agents: read its [AGENTS.md](https://github.com/Sktler/aurora-web/blob/main/AGENTS.md) first. This Windows app is kept for historical reference.
+
 Aurora is a Windows desktop AI companion application built with C# and WPF.
 
 ## Project tracking
